@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Beachcomber & Relic Engine Pro</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; user-select: none; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background-color: #020617; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+        #canvas-container { width: 100%; height: 100%; position: absolute; top: 0; left: 0; z-index: 1; }
+        
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 10; pointer-events: none; display: flex; flex-direction: column; justify-content: space-between; padding: 24px; }
+        .interactive { pointer-events: auto; }
+        
+        header { display: flex; justify-content: space-between; width: 100%; align-items: flex-start; }
+        .brand h1 { color: #f8fafc; font-size: 1.25rem; font-weight: 700; letter-spacing: -0.025em; text-transform: uppercase; margin-bottom: 4px; }
+        .brand p { color: #94a3b8; font-size: 0.85rem; }
+        
+        .controls-cluster { display: flex; gap: 12px; }
+        button { background: rgba(15, 23, 42, 0.65); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.1); color: #f8fafc; padding: 12px 24px; font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; border-radius: 8px; cursor: pointer; transition: all 0.2s ease; display: flex; align-items: center; gap: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        button:hover { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.25); transform: translateY(-1px); }
+        button:active { transform: translateY(1px); }
+        
+        #interaction-prompt { position: absolute; top: 25%; left: 50%; transform: translate(-50%, -50%); background: rgba(239, 68, 68, 0.2); border: 1px solid #ef4444; color: #fca5a5; padding: 8px 16px; border-radius: 20px; font-size: 0.8rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; display: none; animation: pulse 2s infinite; z-index: 20; backdrop-filter: blur(4px); }
+        
+        #display-dock { width: 100%; display: flex; justify-content: center; padding-bottom: 12px; }
+        #item-card { background: rgba(15, 23, 42, 0.75); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border: 1px solid rgba(255,255,255,0.08); width: 100%; max-width: 440px; border-radius: 16px; padding: 20px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.3), 0 10px 10px -5px rgba(0,0,0,0.3); display: none; transform: translateY(40px); opacity: 0; transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1); }
+        #item-card.active { display: block; transform: translateY(0); opacity: 1; }
+        
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+        .tier-badge { font-size: 0.65rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.075em; padding: 4px 8px; border-radius: 6px; }
+        
+        .tier-common { background: rgba(148, 163, 184, 0.15); color: #cbd5e1; border: 1px solid rgba(148, 163, 184, 0.3); }
+        .tier-uncommon { background: rgba(34, 197, 94, 0.15); color: #4ade80; border: 1px solid rgba(34, 197, 94, 0.3); }
+        .tier-rare { background: rgba(59, 130, 246, 0.15); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.3); }
+        .tier-epic { background: rgba(168, 85, 247, 0.15); color: #c084fc; border: 1px solid rgba(168, 85, 247, 0.3); box-shadow: 0 0 12px rgba(168, 85, 247, 0.2); }
+        .tier-legendary { background: rgba(234, 179, 8, 0.15); color: #fde047; border: 1px solid rgba(234, 179, 8, 0.3); box-shadow: 0 0 16px rgba(234, 179, 8, 0.3); }
+        
+        #item-name { color: #f8fafc; font-size: 1.15rem; font-weight: 700; letter-spacing: -0.01em; }
+        #item-desc { color: #94a3b8; font-size: 0.85rem; line-height: 1.4; margin-top: 6px; }
+        
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+    </style>
+    <!-- Dependencies -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Water.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/objects/Sky.js"></script>
+</head>
+<body>
+
+    <div id="canvas-container"></div>
+    <div id="interaction-prompt">Object Interactive &bull; Click Specimen</div>
+
+    <div id="ui-layer">
+        <header>
+            <div class="brand">
+                <h1></h1>
+                <p></p>
+            </div>
+            <div class="controls-cluster interactive">
+                <button id="cycle-btn">Atmosphere</button>
+                <button id="comb-btn" style="background: #f8fafc; color: #0f172a; font-weight:700;">Comb Shoreline</button>
+            </div>
+        </header>
+
+        <div id="display-dock">
+            <div id="item-card" class="interactive">
+                <div class="card-header">
+                    <span id="item-tier" class="tier-badge">Common</span>
+                </div>
+                <h2 id="item-name">Select Option</h2>
+                <p id="item-desc">Comb the tide line to discover historical remnants or deep biological anomalies.</p>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Core Setup ---
+        const container = document.getElementById('canvas-container');
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x1e293b, 0.01);
+
+        const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 2000);
+        camera.position.set(0, 3.5, 6.0); 
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.0;
+        container.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enablePan = false;
+        controls.target.set(0, 1.4, 0); 
+        controls.minPolarAngle = Math.PI * 0.2; controls.maxPolarAngle = Math.PI * 0.48;
+        controls.minDistance = 2.5; controls.maxDistance = 8.0;
+        controls.update();
+
+        const raycaster = new THREE.Raycaster();
+        const mouse = new THREE.Vector2();
+
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.8);
+        scene.add(ambientLight);
+        const dirLight = new THREE.DirectionalLight(0xfffaed, 2.0);
+        dirLight.position.set(100, 100, 100);
+        scene.add(dirLight);
+
+        // --- Ocean Plane ---
+        const waterGeometry = new THREE.PlaneGeometry(10000, 10000);
+        const water = new THREE.Water(waterGeometry, {
+            textureWidth: 512, textureHeight: 512,
+            waterNormals: new THREE.TextureLoader().load('https://raw.githubusercontent.com/mrdoob/three.js/master/examples/textures/waternormals.jpg', function (t) {
+                t.wrapS = t.wrapT = THREE.RepeatWrapping;
+            }),
+            sunDirection: new THREE.Vector3(1, 1, 1).normalize(), sunColor: 0xffffff, waterColor: 0x00415a, distortionScale: 3.0,
+        });
+        water.rotation.x = -Math.PI / 2;
+        water.position.y = 1.0; 
+        scene.add(water);
+
+        // --- Sky Atmosphere ---
+        const sky = new THREE.Sky(); sky.scale.setScalar(10000); scene.add(sky);
+        const sun = new THREE.Vector3(); 
+
+        const AtmospherePhases = {
+            SUNRISE: { elevation: 4,   turbidity: 3,  rayleigh: 2,   fogColor: 0x2e3a59, ambient: 0x3b4f7c, lightColor: 0xfef08a, waterColor: 0x0f2042, rain: false, windSpeed: 3.0 },
+            DAY:     { elevation: 25,  turbidity: 2,  rayleigh: 1,   fogColor: 0x1e293b, ambient: 0x666666, lightColor: 0xfffaed, waterColor: 0x00415a, rain: false, windSpeed: 3.0 },
+            SUNSET:  { elevation: 3,   turbidity: 10, rayleigh: 3,   fogColor: 0x3c162f, ambient: 0x4a1e3d, lightColor: 0xf97316, waterColor: 0x1e1b4b, rain: false, windSpeed: 3.0 },
+            EVENING: { elevation: -2,  turbidity: 6,  rayleigh: 3.5, fogColor: 0x111c24, ambient: 0x1c2541, lightColor: 0x60a5fa, waterColor: 0x0b132b, rain: false, windSpeed: 4.0 },
+            RAIN:    { elevation: 15,  turbidity: 18, rayleigh: 0.5, fogColor: 0x334155, ambient: 0x334155, lightColor: 0x64748b, waterColor: 0x1e293b, rain: true,  windSpeed: 6.0 },
+            NIGHT:   { elevation: -15, turbidity: 8,  rayleigh: 4,   fogColor: 0x020617, ambient: 0x111827, lightColor: 0x38bdf8, waterColor: 0x030712, rain: false, windSpeed: 2.0 },
+            STORM:   { elevation: 40,  turbidity: 25, rayleigh: 0,   fogColor: 0x0f172a, ambient: 0x1e293b, lightColor: 0x475569, waterColor: 0x0f172a, rain: true,  windSpeed: 10.0 }
+        };
+        const phaseOrder = ['SUNRISE', 'DAY', 'SUNSET', 'EVENING', 'RAIN', 'NIGHT', 'STORM'];
+        let currentPhaseIndex = 1; 
+        let currentElevation = 25;
+
+        // --- Weather Particle System ---
+        const rainCount = 1500;
+        const rainGeometry = new THREE.BufferGeometry();
+        const rainPositions = new Float32Array(rainCount * 3);
+        for(let i=0; i<rainCount*3; i+=3) {
+            rainPositions[i] = (Math.random() - 0.5) * 15;
+            rainPositions[i+1] = Math.random() * 10 + 1;
+            rainPositions[i+2] = (Math.random() - 0.5) * 15;
+        }
+        rainGeometry.setAttribute('position', new THREE.BufferAttribute(rainPositions, 3));
+        const rainMaterial = new THREE.PointsMaterial({
+            color: 0x93c5fd, size: 0.035, transparent: true, opacity: 0.0
+        });
+        const rainParticles = new THREE.Points(rainGeometry, rainMaterial);
+        scene.add(rainParticles);
+
+        function updateAtmosphere() {
+            const phase = AtmospherePhases[phaseOrder[currentPhaseIndex]];
+            
+            currentElevation += (phase.elevation - currentElevation) * 0.02;
+            sky.material.uniforms['turbidity'].value += (phase.turbidity - sky.material.uniforms['turbidity'].value) * 0.02;
+            sky.material.uniforms['rayleigh'].value += (phase.rayleigh - sky.material.uniforms['rayleigh'].value) * 0.02;
+            
+            const phi = THREE.MathUtils.degToRad(90 - currentElevation);
+            sun.setFromSphericalCoords(1, phi, THREE.MathUtils.degToRad(180));
+            sky.material.uniforms['sunPosition'].value.copy(sun);
+            water.material.uniforms['sunDirection'].value.copy(sun).normalize();
+            dirLight.position.copy(sun).multiplyScalar(500);
+
+            scene.fog.color.lerp(new THREE.Color(phase.fogColor), 0.02);
+            renderer.setClearColor(scene.fog.color);
+            ambientLight.color.lerp(new THREE.Color(phase.ambient), 0.02);
+            dirLight.color.lerp(new THREE.Color(phase.lightColor), 0.02);
+
+            if (phase.rain) {
+                rainMaterial.opacity += (0.65 - rainMaterial.opacity) * 0.04;
+                water.material.uniforms['distortionScale'].value += (phase.windSpeed - water.material.uniforms['distortionScale'].value) * 0.02;
+            } else {
+                rainMaterial.opacity += (0.0 - rainMaterial.opacity) * 0.04;
+                water.material.uniforms['distortionScale'].value += (phase.windSpeed - water.material.uniforms['distortionScale'].value) * 0.02;
+            }
+        }
+
+        document.getElementById('cycle-btn').addEventListener('click', () => { 
+            currentPhaseIndex = (currentPhaseIndex + 1) % phaseOrder.length; 
+        });
+
+        // --- Advanced Material Shader Presets ---
+        const BioMaterials = {
+            calcifiedShell: (col=0xf5e6cc) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.5, metalness: 0.05, side: THREE.DoubleSide }),
+            polishedNacre: (col=0xffe5d9) => new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.08, metalness: 0.15, clearcoat: 1.0, side: THREE.DoubleSide }),
+            pearl: (col=0xfff5f5) => new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.03, metalness: 0.1, clearcoat: 1.0, transmission: 0.4, thickness: 0.3 }),
+            fossil: (col=0x2b1e17) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.8, metalness: 0.2, flatShading: true }),
+            metal: (col=0xd4af37, m=0.9, r=0.2) => new THREE.MeshStandardMaterial({ color: col, roughness: r, metalness: m }),
+            glass: (col=0x008080, trans=0.7) => new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.15, transmission: trans, thickness: 0.8, transparent: true, opacity: 0.95 }),
+            organic: (col=0x5c4033, r=0.9) => new THREE.MeshStandardMaterial({ color: col, roughness: r, metalness: 0.0 }),
+            jelly: (col=0xffaacc) => new THREE.MeshPhysicalMaterial({ color: col, roughness: 0.1, transmission: 0.85, thickness: 0.5, transparent: true })
+        };
+
+        const MessagesPool = [
+            "Sinking off the outer reef... coordinates are lost to the storm.",
+            "If you read this, the map to the sunken armada hidden in the tavern cellar is real.",
+            "Day 47 at sea: The bioluminescent tides have begun to sing back to us.",
+            "Property of the HMS Orion. Return to the Admiralty Office immediately.",
+            "We discovered something colossal under the tectonic shelf. It is waking up.",
+            "To whoever pulls this from the sand: I didn't make it off the reef. Tell Clara I kept the locket.",
+            "1842 - Latitude 34.2 South. The water filters clear but the crew sees phantoms in the sails.",
+            "This plastic payload represents an automated drift velocity dataset tracking surface trash gyres.",
+            "WARNING: Do not open the locked iron lockers if they wash ashore near the point."
+        ];
+
+        const ChestRewards = [
+            { name: "Cursed Ruby Carcanet", desc: "A heavy, crimson gem collar linked with cold, dark shipwreck silver." },
+            { name: "Sovereign Gold Bars", desc: "A solid stack of pure 17th-century doubloons, fused by ocean minerals." },
+            { name: "Lost Navigation Charts", desc: "Vellum maps tracking celestial alignments that no longer exist." },
+            { name: "Corroded Flintlock Braces", desc: "A matched set of nautical weaponry, ironworks entirely fused into coral rock." },
+            { name: "Discovered Royal Jewels", desc: "A cascade of tiaras and cut emeralds preserved inside damp velvet rags." }
+        ];
+
+        const Tiers = {
+            COMMON: { name: "Common", weight: 35, className: "tier-common" },
+            UNCOMMON: { name: "Uncommon", weight: 25, className: "tier-uncommon" },
+            RARE: { name: "Rare", weight: 20, className: "tier-rare" },
+            EPIC: { name: "Epic", weight: 15, className: "tier-epic" },
+            LEGENDARY: { name: "Legendary", weight: 5, className: "tier-legendary" }
+        };
+
+        // --- Procedural Generation Logic Builders ---
+        function createAnatomicalBivalve(outerColor, innerColor, flutingFrequency=12, flutingDepth=0.03, hasPearl=false, pearlColor=0xffffff, scaleY=1.0) {
+            const group = new THREE.Group();
+            const lowerGeo = new THREE.PlaneGeometry(0.5, 0.5, 30, 30);
+            const pos = lowerGeo.attributes.position;
+            for(let i=0; i<pos.count; i++) {
+                let u = pos.getX(i), v = pos.getY(i);
+                let dist = Math.sqrt(u*u + v*v);
+                let angle = Math.atan2(v, u);
+                let wave = Math.sin(angle * flutingFrequency) * flutingDepth * (dist * 2);
+                pos.setZ(i, -Math.pow(dist, 2) * 0.4 + wave);
+                pos.setX(i, u * (1.2 - v));
+            }
+            lowerGeo.computeVertexNormals();
+            lowerGeo.scale(1, scaleY, 1);
+
+            const lowerMesh = new THREE.Mesh(lowerGeo, BioMaterials.calcifiedShell(outerColor));
+            lowerMesh.rotation.x = -Math.PI / 2;
+            group.add(lowerMesh);
+
+            const innerMesh = new THREE.Mesh(lowerGeo.clone().scale(0.96, 0.96, 0.96), BioMaterials.polishedNacre(innerColor));
+            innerMesh.rotation.x = -Math.PI / 2;
+            innerMesh.position.y = 0.005;
+            group.add(innerMesh);
+
+            const upperGroup = new THREE.Group();
+            upperGroup.position.set(0, 0, -0.2);
+            const upperMesh = lowerMesh.clone();
+            upperMesh.position.set(0, 0, 0.2);
+            upperMesh.rotation.x = Math.PI;
+            upperGroup.add(upperMesh);
+            upperGroup.rotation.x = -Math.PI / 3.5;
+            group.add(upperGroup);
+
+            if(hasPearl) {
+                const pearlMesh = new THREE.Mesh(new THREE.SphereGeometry(0.06, 32, 32), BioMaterials.pearl(pearlColor));
+                pearlMesh.position.set(0, 0.03, -0.05);
+                group.add(pearlMesh);
+            }
+            return group;
+        }
+
+        function createAnatomicalSpiral(baseColor, stripeColor, totalWhorls=6, growthFactor=0.4, taper=1.0, isLeftHanded=false, spines=false) {
+            const group = new THREE.Group();
+            const pointsCount = 120;
+            for(let i=0; i<pointsCount; i+=2) {
+                const pct = i / pointsCount;
+                const angle = pct * Math.PI * 2 * totalWhorls * (isLeftHanded ? -1 : 1);
+                const radius = 0.015 * Math.exp(growthFactor * pct * Math.PI * 2);
+                if (radius > 0.6) break;
+                const x = radius * Math.cos(angle), z = radius * Math.sin(angle);
+                const y = (pct * 0.7 - 0.35) * taper;
+                const ringGeo = new THREE.CylinderGeometry(radius * 0.22, radius * 0.25, 0.04, 8);
+                const mat = BioMaterials.polishedNacre(i % 6 === 0 ? stripeColor : baseColor);
+                const ring = new THREE.Mesh(ringGeo, mat);
+                ring.position.set(x, y, z);
+                ring.rotation.set(Math.PI / 2, 0, angle);
+
+                if (spines && i % 14 === 0 && pct > 0.4) {
+                    const spineGeo = new THREE.ConeGeometry(radius * 0.08, radius * 0.4, 4);
+                    const spine = new THREE.Mesh(spineGeo, BioMaterials.calcifiedShell(baseColor));
+                    spine.position.set(radius * 0.3 * Math.cos(angle), 0, radius * 0.3 * Math.sin(angle));
+                    spine.rotation.z = Math.PI / 2;
+                    ring.add(spine);
+                }
+                group.add(ring);
+            }
+            return group;
+        }
+
+        function createAnatomicalBottle(glassColor, contentScrollColor, isVintage=false, isModernPlastic=false) {
+            const group = new THREE.Group();
+            const bodyPoints = [];
+            for (let i = 0; i <= 20; i++) {
+                const pct = i / 20;
+                let r = 0.14, y = (pct * 0.8) - 0.4;
+                if (pct > 0.6) r = 0.14 * Math.cos((pct - 0.6) * Math.PI * 1.2);
+                if (pct > 0.85) r = 0.04;
+                bodyPoints.push(new THREE.Vector2(r, y));
+            }
+            const mat = isModernPlastic ? BioMaterials.glass(glassColor, 0.9) : BioMaterials.glass(glassColor, isVintage ? 0.4 : 0.7);
+            const bottleMesh = new THREE.Mesh(new THREE.LatheGeometry(bodyPoints, 16), mat);
+            group.add(bottleMesh);
+
+            const corkMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.032, 0.08, 12), BioMaterials.organic(0x734a26));
+            corkMesh.position.y = 0.42;
+            group.add(corkMesh);
+
+            if (contentScrollColor) {
+                const scrollMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.25, 12), BioMaterials.calcifiedShell(contentScrollColor));
+                scrollMesh.position.set(0, -0.15, 0); scrollMesh.rotation.set(0.1, 0, 0.3);
+                group.add(scrollMesh);
+            }
+            interactiveState = { type: 'bottle', read: false };
+            document.getElementById('interaction-prompt').style.display = 'block';
+            return group;
+        }
+
+        function createAnatomicalChest(woodColor, brassColor) {
+            const group = new THREE.Group();
+            const baseBox = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.32, 0.38), BioMaterials.organic(woodColor, 0.95));
+            baseBox.position.y = -0.05; group.add(baseBox);
+            const strapsGroup = new THREE.Group();
+            for(let i = -1; i <= 1; i++) {
+                if(i === 0) continue;
+                const band = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.34, 0.39), BioMaterials.metal(brassColor, 0.85, 0.4));
+                band.position.set(i * 0.22, -0.05, 0); strapsGroup.add(band);
+            }
+            group.add(strapsGroup);
+            const lidNode = new THREE.Group(); lidNode.position.set(0, 0.11, -0.19);
+            const lidPlanks = new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.55, 12, 1, false, 0, Math.PI), BioMaterials.organic(woodColor, 0.9));
+            lidPlanks.rotation.z = Math.PI / 2; lidPlanks.rotation.x = Math.PI; lidPlanks.position.set(0, 0, 0.19);
+            lidNode.add(lidPlanks);
+            for(let i = -1; i <= 1; i++) {
+                if(i === 0) continue;
+                const topBand = new THREE.Mesh(new THREE.TorusGeometry(0.192, 0.012, 4, 12, Math.PI), BioMaterials.metal(brassColor, 0.85, 0.3));
+                topBand.position.set(i * 0.22, 0, 0.19); topBand.rotation.x = Math.PI / 2; lidNode.add(topBand);
+            }
+            group.add(lidNode);
+            const goldCoins = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.03, 0.32), BioMaterials.metal(0xd4af37, 0.95, 0.15));
+            goldCoins.position.set(0, 0.08, 0); goldCoins.visible = false; group.add(goldCoins);
+
+            interactiveState = { type: 'chest', opened: false, lidNode: lidNode, treasureNode: goldCoins };
+            document.getElementById('interaction-prompt').style.display = 'block';
+            return group;
+        }
+
+        function createGenericShape(type, colorHex, isMetal=false) {
+            let geo;
+            if (type === 'cube') geo = new THREE.BoxGeometry(0.25, 0.25, 0.25);
+            else if (type === 'cylinder') geo = new THREE.CylinderGeometry(0.1, 0.1, 0.4, 16);
+            else if (type === 'cone') geo = new THREE.ConeGeometry(0.15, 0.35, 16);
+            else if (type === 'torus') geo = new THREE.TorusGeometry(0.15, 0.04, 8, 24);
+            else geo = new THREE.DodecahedronGeometry(0.18, 0);
+            const mat = isMetal ? BioMaterials.metal(colorHex) : BioMaterials.fossil(colorHex);
+            return new THREE.Mesh(geo, mat);
+        }
+
+        // --- Master 136 Item Database ---
+        const MasterDatabase = [
+            { name: "Scallop", tier: Tiers.COMMON, desc: "Classic symmetry showing deep fan ridges.", build: () => createAnatomicalBivalve(0xf4a261, 0xffe5d9, 14, 0.02) },
+            { name: "Clam", tier: Tiers.COMMON, desc: "Weathered oval valve baseline.", build: () => createAnatomicalBivalve(0xe9c46a, 0xffffff, 6, 0.01, false, 0, 0.8) },
+            { name: "Cockle", tier: Tiers.COMMON, desc: "Heart-shaped dynamic profile step lines.", build: () => createAnatomicalBivalve(0xdda15e, 0xfefae0, 22, 0.025) },
+            { name: "Mussel", tier: Tiers.COMMON, desc: "Elongated dark wedge casting midnight tones.", build: () => createAnatomicalBivalve(0x1d3557, 0xa8dadc, 4, 0.005, false, 0, 1.8) },
+            { name: "Oyster", tier: Tiers.COMMON, desc: "Highly irregular calcified shell plates.", build: () => createAnatomicalBivalve(0x6c757d, 0xf8f9fa, 3, 0.04, false, 0, 1.1) },
+            { name: "Razor Clam", tier: Tiers.UNCOMMON, desc: "Straight sheath configuration like a pocket razor handle.", build: () => { const g=createAnatomicalBivalve(0x4a3728, 0xd2b48c, 2, 0.002, false, 0, 3.5); g.scale.set(0.25,1,1); return g; } },
+            { name: "Conch", tier: Tiers.UNCOMMON, desc: "Heavy architectural pink spiral horn.", build: () => createAnatomicalSpiral(0xfceed8, 0xffb3a7, 5, 0.38, 1.2, false, true) },
+            { name: "Whelk", tier: Tiers.UNCOMMON, desc: "Wide open chamber winding typical of deep coastal waters.", build: () => createAnatomicalSpiral(0xdfc48c, 0xa67c52, 6, 0.45, 0.8) },
+            { name: "Cowrie", tier: Tiers.UNCOMMON, desc: "High gloss porcelain dome structure.", build: () => { const m=createAnatomicalBivalve(0xfefae0, 0x283618, 0, 0, false, 0, 0.5); m.scale.set(1.4,1.8,0.6); return m; } },
+            { name: "Moon Snail", tier: Tiers.COMMON, desc: "Spherical clean spiral loop layout.", build: () => createAnatomicalSpiral(0xeed9c4, 0xebd7bc, 4, 0.6, 0.6) },
+            { name: "Cone Snail", tier: Tiers.RARE, desc: "Geometric cone loop holding poisonous tracking traits.", build: () => createAnatomicalSpiral(0xf4e1a3, 0x3d2b1f, 8, 0.2, 1.6) },
+            { name: "Auger", tier: Tiers.UNCOMMON, desc: "Extremely elongated spike spire.", build: () => createAnatomicalSpiral(0xebd2b0, 0x966f46, 12, 0.15, 2.4) },
+            { name: "Olive Shell", tier: Tiers.COMMON, desc: "Polished smooth cylindrical matrix.", build: () => createAnatomicalSpiral(0xd0c4b4, 0x6b5e4f, 4, 0.3, 0.9) },
+            { name: "Periwinkle", tier: Tiers.COMMON, desc: "Diminutive dark intertidal calcified nodule.", build: () => createAnatomicalSpiral(0x434343, 0x111111, 3, 0.5, 0.5) },
+            { name: "Limpet", tier: Tiers.COMMON, desc: "Conical volcano profile worn sharp by waves.", build: () => createGenericShape('cone', 0x8d99ae) },
+            { name: "Abalone", tier: Tiers.RARE, desc: "Open ear shell lined with iridescent peacock green coating.", build: () => createAnatomicalBivalve(0x7f5539, 0x06d6a0, 2, 0.01, false, 0, 0.9) },
+            { name: "Jingle Shell", tier: Tiers.COMMON, desc: "Translucent golden shard like beaten foil.", build: () => createAnatomicalBivalve(0xffd166, 0xfff3b0, 0, 0, false, 0, 1.0) },
+            { name: "Ark Clam", tier: Tiers.COMMON, desc: "Square straight rib lines template.", build: () => createAnatomicalBivalve(0xffffff, 0xe5e5e5, 16, 0.015, false, 0, 0.75) },
+            { name: "Turret Shell", tier: Tiers.UNCOMMON, desc: "High tower tracing sequential loops.", build: () => createAnatomicalSpiral(0xdfcbb5, 0x826a56, 10, 0.18, 2.0) },
+            { name: "Murex Shell", tier: Tiers.RARE, desc: "Ornate assembly casting long protective spines.", build: () => createAnatomicalSpiral(0xe0d6c8, 0xc1121f, 6, 0.4, 1.3, false, true) },
+            { name: "Tulip Shell", tier: Tiers.UNCOMMON, desc: "Fluid symmetric spindle structure.", build: () => createAnatomicalSpiral(0xddb892, 0x7f5539, 5, 0.35, 1.4) },
+            { name: "Triton’s Trumpet", tier: Tiers.RARE, desc: "Massive classic variegated signaling horn profile.", build: () => { const g=createAnatomicalSpiral(0xe6ccb2, 0x9c6644, 7, 0.42, 1.8); g.scale.setScalar(1.3); return g; } },
+            { name: "Nautilus Shell", tier: Tiers.RARE, desc: "Perfect logarithmic chamber system split model.", build: () => createAnatomicalSpiral(0xffffff, 0xd62828, 4, 0.7, 0.5) },
+            { name: "Paper Nautilus (Argonaut)", tier: Tiers.EPIC, desc: "Brittle wafer-thin translucent breeding frame.", build: () => { const g=createAnatomicalSpiral(0xf8fafc, 0xf1f5f9, 3, 0.8, 0.4); g.scale.set(1.2,1,0.3); return g; } },
+            { name: "Slipper Shell", tier: Tiers.COMMON, desc: "Cap shell layout featuring an internal platform sheet.", build: () => { const g=createAnatomicalBivalve(0xede0d4, 0xe6ccb2, 0,0,false,0,0.6); return g; } },
+            { name: "Top Shell", tier: Tiers.COMMON, desc: "Sturdy pyramidal spiraled shell block.", build: () => createAnatomicalSpiral(0xb58282, 0x793f3f, 5, 0.3, 1.0) },
+            { name: "Wentletrap", tier: Tiers.RARE, desc: "Exquisite porcelain laddered winding framework.", build: () => createAnatomicalSpiral(0xffffff, 0xf1f5f9, 9, 0.22, 1.6) },
+            { name: "Fig Shell", tier: Tiers.UNCOMMON, desc: "Graceful pear-shaped system with lattice textures.", build: () => createAnatomicalSpiral(0xcca7a2, 0x9f7e79, 4, 0.5, 1.2) },
+            { name: "Helmet Shell", tier: Tiers.RARE, desc: "Thick massive structure historically used for carving cameos.", build: () => { const g=createAnatomicalSpiral(0xe3d5ca, 0xd5bdaf, 4, 0.4, 0.9); g.scale.set(1.2,1.1,1.1); return g; } },
+            { name: "Worm Shell", tier: Tiers.UNCOMMON, desc: "Uncoiled erratic tube tracking dynamic pipelines.", build: () => createAnatomicalSpiral(0xfaedcd, 0xd4a373, 5, 0.1, 2.5) },
+            { name: "Carrier Shell", tier: Tiers.RARE, desc: "Deliberate debris architecture template.", build: () => { const g=createAnatomicalSpiral(0xe5e5e5,0xd4d4d4,4); const s=createAnatomicalBivalve(0xa3a3a3,0x000000,false); s.scale.setScalar(0.2); s.position.set(0.15,0.1,0); g.add(s); return g; } },
+            { name: "Bubble Shell", tier: Tiers.COMMON, desc: "Paper-thin fragile capsule geometry.", build: () => { const g=createAnatomicalSpiral(0xe2e8f0, 0xcbd5e1, 2, 0.7, 0.8); return g; } },
+            { name: "Chiton Valve", tier: Tiers.UNCOMMON, desc: "Single butterfly butterfly-shaped overlapping plate shield.", build: () => { const g=createAnatomicalBivalve(0x52b788, 0x40916c, 2,0.01); g.scale.set(1,0.4,0.3); return g; } },
+            { name: "Heart Cockle", tier: Tiers.RARE, desc: "Exaggerated dual-valved lateral heart profile.", build: () => { const g=createAnatomicalBivalve(0xfdf0d5, 0xffffff, 10,0.03); g.scale.set(1.2,1,1.2); return g; } },
+            { name: "Tellin", tier: Tiers.COMMON, desc: "Elongated smooth pink tint shoreline chip.", build: () => createAnatomicalBivalve(0xffb5a7, 0xfcd5ce, 0, 0, false, 0, 0.7) },
+            { name: "Lion’s Paw Scallop", tier: Tiers.EPIC, desc: "Heavily knobbed brilliant sunset orange ridges.", build: () => createAnatomicalBivalve(0xd946ef, 0xf5d0fe, 8, 0.05) },
+            { name: "Angel Wing Clam", tier: Tiers.RARE, desc: "Pure snow white overlapping brittle nested wings.", build: () => { const g=createAnatomicalBivalve(0xffffff, 0xf8fafc, 18, 0.02, false, 0, 2.0); g.rotation.y = Math.PI/4; return g; } },
+            { name: "Pen Shell", tier: Tiers.UNCOMMON, desc: "Massive fan-shaped smoky wedge system.", build: () => createAnatomicalBivalve(0x473c33, 0x2d2722, 4, 0.01, false, 0, 2.5) },
+            { name: "Thorny Oyster", tier: Tiers.EPIC, desc: "Heavily spiked structural plate array.", build: () => createAnatomicalBivalve(0xef4444, 0xfecdd3, 6, 0.06, false, 0, 1.0) },
+            { name: "Geoduck Shell", tier: Tiers.UNCOMMON, desc: "Gaping broad chalky white composite valves.", build: () => createAnatomicalBivalve(0xe2e8f0, 0xffffff, 0, 0, false, 0, 1.4) },
+            { name: "Sinistral Shells (Left-Handed Whelks)", tier: Tiers.EPIC, desc: "Inverse growth direction orientation anomaly.", build: () => createAnatomicalSpiral(0xdfc48c, 0xa67c52, 6, 0.45, 0.8, true) },
+            { name: "Deformed/Fused Shells", tier: Tiers.RARE, desc: "Twin calcite frameworks fused together.", build: () => { const g=createAnatomicalBivalve(0xffffff,0xcccccc); const s=createAnatomicalBivalve(0xdddddd,0xaaaaaa); s.position.set(0.1,0.05,0); g.add(s); return g; } },
+            { name: "Double-Spired Gastropods", tier: Tiers.EPIC, desc: "Remarkable split branching growth apex.", build: () => { const g=createAnatomicalSpiral(0xe6dfd3,0x8b7355,5); const s=createAnatomicalSpiral(0xe6dfd3,0x8b7355,4); s.position.x=0.08; s.rotation.z=0.25; g.add(s); return g; } },
+            { name: "Pearls inside Wild Bivalves", tier: Tiers.EPIC, desc: "Wild shell split revealing a silver focal gem.", build: () => createAnatomicalBivalve(0x4a4e69, 0xffe5d9, 12, 0.02, true, 0xdcdcdc) },
+            { name: "Albino Shells", tier: Tiers.RARE, desc: "Lacks traditional baseline pigment completely.", build: () => createAnatomicalSpiral(0xffffff, 0xffffff, 6, 0.4, 1.0) },
+            { name: "Gigantism Shell Morphs", tier: Tiers.EPIC, desc: "Oversized structural mapping adaptation.", build: () => { const g=createAnatomicalSpiral(0xd9b48f, 0x7c5936, 6, 0.4); g.scale.set(1.6,1.6,1.6); return g; } },
+            { name: "Dwarfism Shell Morphs", tier: Tiers.UNCOMMON, desc: "Miniature micro-scale mature specimen setup.", build: () => { const g=createAnatomicalSpiral(0xd9b48f, 0x7c5936, 6, 0.4); g.scale.set(0.3,0.3,0.3); return g; } },
+            { name: "Melanistic (Pure Black) Shells", tier: Tiers.RARE, desc: "Absolute dark melanin color overload.", build: () => createAnatomicalSpiral(0x09090b, 0x18181b, 6, 0.4, 1.0) },
+            { name: "Spontaneous Banding Patterns", tier: Tiers.UNCOMMON, desc: "Erratic mathematical pigment jumps.", build: () => createAnatomicalSpiral(0xfef08a, 0x1e3a8a, 6, 0.4, 1.0) },
+            { name: "Calcified Crab Claws Inside Clams", tier: Tiers.EPIC, desc: "Preserved predator trapped inside calcified armor.", build: () => { const g=createAnatomicalBivalve(0xffffff, 0xdddddd); g.add(createGenericShape('cone', 0xb91c1c)); return g; } },
+            { name: "Dual-Colored Scallop Valves", tier: Tiers.RARE, desc: "Perfect vertical split line chromatic mutation.", build: () => createAnatomicalBivalve(0x3b82f6, 0xef4444, 14, 0.02) },
+            { name: "Biomimetic Plastic-Incorporated Shells", tier: Tiers.EPIC, desc: "Anthropocene adaptation molding synthetic matter.", build: () => createAnatomicalSpiral(0x38bdf8, 0xec4899, 5, 0.4, 1.0) },
+            { name: "Megalodon Teeth", tier: Tiers.EPIC, desc: "Massive fossilized triangular cutting spear.", build: () => createGenericShape('cone', 0x1c1917) },
+            { name: "Fossilized Whale Bone", tier: Tiers.RARE, desc: "Heavy weathered porous bone marrow stone.", build: () => createGenericShape('cylinder', 0x443731) },
+            { name: "Petrified Coral", tier: Tiers.UNCOMMON, desc: "Ancient silicate mineral coral head.", build: () => createGenericShape('dodecahedron', 0x57534e) },
+            { name: "Belemnite Fossils", tier: Tiers.UNCOMMON, desc: "Bullet-shaped ancient inner squid frame.", build: () => createGenericShape('cone', 0x78716c) },
+            { name: "Trilobite Fragments", tier: Tiers.RARE, desc: "Segmented floor crawler protective matrix.", build: () => createGenericShape('cube', 0x292524) },
+            { name: "Ammonite Casts", tier: Tiers.EPIC, desc: "Perfect prehistoric camera-chamber loops.", build: () => createAnatomicalSpiral(0x262626, 0x404040, 6, 0.5, 0.5) },
+            { name: "Fossilized Shark Teeth", tier: Tiers.COMMON, desc: "Polished triangular Miocene hunter lancet.", build: () => createGenericShape('cone', 0x57534e) },
+            { name: "Crinoid Stems", tier: Tiers.UNCOMMON, desc: "Stacked star-like skeletal column links.", build: () => createGenericShape('cylinder', 0xa1a1aa) },
+            { name: "Petrified Wood", tier: Tiers.UNCOMMON, desc: "Timber wood completely replaced by quartz stone.", build: () => createGenericShape('cylinder', 0x451a03) },
+            { name: "Fossilized Sea Urchin Spines", tier: Tiers.COMMON, desc: "Fluted stone needles from ancient sea floors.", build: () => createGenericShape('cone', 0x27272a) },
+            { name: "Coprolite (Fossilized Dung)", tier: Tiers.COMMON, desc: "Mineralized fecal organic history track.", build: () => createGenericShape('dodecahedron', 0x783c1d) },
+            { name: "Fossilized Crab Carapaces", tier: Tiers.RARE, desc: "Hardened lithified crab armor profile.", build: () => { const m = createGenericShape('cube', 0x3f3f46); m.scale.set(1.4,0.4,1.2); return m; } },
+            { name: "Dinosaur Bone Fragments", tier: Tiers.EPIC, desc: "Deep petrified continental marrow runoff.", build: () => createGenericShape('cylinder', 0x18181b) },
+            { name: "Brachiopod Shells", tier: Tiers.COMMON, desc: "Ancient lamp shells locking symmetric lines.", build: () => createAnatomicalBivalve(0x78716c, 0x57534e, 6, 0.02) },
+            { name: "Fossilized Stingray Barbs", tier: Tiers.RARE, desc: "Serrated mineralized weapon defensive needle.", build: () => createGenericShape('cone', 0x44403c) },
+            { name: "Ice Age Mastodon Tusk Shards", tier: Tiers.LEGENDARY, desc: "Deeply layered ancient ivory ivory matrix rock.", build: () => createGenericShape('cylinder', 0xeeedd8) },
+            { name: "Goose Barnacles on Driftwood", tier: Tiers.UNCOMMON, desc: "Calcite neck plates clinging tightly to wave timbers.", build: () => { const g=createGenericShape('cylinder',0x4c2f13); const b=createGenericShape('cone',0xe2e8f0); b.position.y=0.2; g.add(b); return g; } },
+            { name: "By-the-Wind Sailors (Velella vela)", tier: Tiers.UNCOMMON, desc: "Chitinous deep blue float carrying a clear sail membrane.", build: () => { const m=new THREE.Mesh(new THREE.SphereGeometry(0.2,16,16), BioMaterials.jelly(0x0077b6)); m.scale.set(1.3,0.1,0.5); return m; } },
+            { name: "Mermaid’s Purses (Shark/Ray Egg Cases)", tier: Tiers.COMMON, desc: "Leathery horned matrix pouch.", build: () => { const m=createGenericShape('cube',0x1c1917); m.scale.set(1,1.4,0.1); return m; } },
+            { name: "Sea Pork", tier: Tiers.COMMON, desc: "Translucent tunicate mass washed from shelves.", build: () => new THREE.Mesh(new THREE.SphereGeometry(0.18,12,12), BioMaterials.jelly(0xdda15e)) },
+            { name: "Portuguese Man o' War Skeletons", tier: Tiers.RARE, desc: "Crystalline neon blue gas bladder float structure.", build: () => new THREE.Mesh(new THREE.SphereGeometry(0.16,24,24), BioMaterials.jelly(0x7209b7)) },
+            { name: "Sea Foam Crusts", tier: Tiers.COMMON, desc: "Air-filled fragile saline mesh bubbles.", build: () => createGenericShape('dodecahedron', 0xffffff) },
+            { name: "Cuttlebone", tier: Tiers.COMMON, desc: "Chalky white internal buoyancy plate.", build: () => { const m=createGenericShape('cube',0xffffff); m.scale.set(1,2,0.1); return m; } },
+            { name: "Dried Kelp Holdfasts", tier: Tiers.COMMON, desc: "Hardened root clusters tracking old anchor paths.", build: () => createGenericShape('torus', 0x1c1917) },
+            { name: "Dead Man's Fingers (Sponge)", tier: Tiers.UNCOMMON, desc: "Fleshy branching split marine sponge tissue.", build: () => { const g=createGenericShape('cylinder',0xa21caf); g.add(createGenericShape('cylinder',0xa21caf)); return g; } },
+            { name: "Sea Lace (Bryozoan Colonies)", tier: Tiers.UNCOMMON, desc: "Delicate calcareous mesh coral lace matrix.", build: () => createGenericShape('dodecahedron', 0xfae8ff) },
+            { name: "Ram’s Horn Squid Shells", tier: Tiers.RARE, desc: "Perfect internal open coiled white loop.", build: () => createAnatomicalSpiral(0xffffff, 0xf1f5f9, 3, 0.4, 0.3) },
+            { name: "Horseshoe Crab Molts", tier: Tiers.RARE, desc: "Chitinous domed amber tracking shell shield.", build: () => { const m=createGenericShape('dodecahedron',0x783c1d); m.scale.set(1.5,0.4,1.5); return m; } },
+            { name: "Calcareous Algae Nodules", tier: Tiers.COMMON, desc: "Chalky violet dynamic stone growths.", build: () => createGenericShape('dodecahedron', 0xc084fc) },
+            { name: "Preserved Sea Jelly Medusae", tier: Tiers.EPIC, desc: "Suspended fluid bell structure trapped intact.", build: () => new THREE.Mesh(new THREE.SphereGeometry(0.15,16,16), BioMaterials.jelly(0x67e8f9)) },
+            { name: "Whale Baleen Plates", tier: Tiers.RARE, desc: "Flexible coarse horn plates with fibrous filter tracking edges.", build: () => { const m=createGenericShape('cube',0x18181b); m.scale.set(0.1,2,0.4); return m; } },
+            { name: "Sea Cucumbers (Desiccated)", tier: Tiers.COMMON, desc: "Leathery shriveled organic preservation.", build: () => createGenericShape('cylinder', 0x451a03) },
+            { name: "Driftwood Root Systems", tier: Tiers.COMMON, desc: "Massive tangled branch weathered smooth by salt.", build: () => createGenericShape('torus', 0x783c1d) },
+            { name: "Sea Glass (Frosted Green/Brown/White)", tier: Tiers.COMMON, desc: "Tumbled ocean shard ground soft.", build: () => new THREE.Mesh(new THREE.DodecahedronGeometry(0.14,1), BioMaterials.glass(0x059669)) },
+            { name: "Cobalt Blue Sea Glass", tier: Tiers.RARE, desc: "Vibrant sapphire vintage medicine shard.", build: () => new THREE.Mesh(new THREE.DodecahedronGeometry(0.14,1), BioMaterials.glass(0x1d4ed8)) },
+            { name: "Pirate Glass (Black/Dark Green Glass)", tier: Tiers.RARE, desc: "Thick 18th century cargo bottom flake.", build: () => new THREE.Mesh(new THREE.DodecahedronGeometry(0.15,0), BioMaterials.glass(0x022c22, 0.2)) },
+            { name: "Drift Seeds / Sea Beans (Monkey Box)", tier: Tiers.COMMON, desc: "Tropical survival seed layout.", build: () => createGenericShape('cube', 0x451a03) },
+            { name: "Sea Hearts (Entada gigas)", tier: Tiers.UNCOMMON, desc: "Heart shaped glassy bean tracking currents.", build: () => { const m=createGenericShape('cube',0x3f1a04); m.scale.set(1,1,0.4); return m; } },
+            { name: "Pumice Stones", tier: Tiers.COMMON, desc: "Floating volcanic rock cell mesh.", build: () => createGenericShape('dodecahedron', 0xa1a1aa) },
+            { name: "SOS Message Bottles", tier: Tiers.UNCOMMON, desc: "Encloses an unpredictable emergency scroll. Click to view.", build: () => createAnatomicalBottle(0x00a896, 0xfef08a) },
+            { name: "Weathered Glass Fishing Floats", tier: Tiers.COMMON, desc: "Hollow glass sphere setup from historic nets.", build: () => createAnatomicalBottle(0x028090, null) },
+            { name: "Coir Rope Knots", tier: Tiers.COMMON, desc: "Salt encrusted rig ropes clump.", build: () => createGenericShape('torus', 0xaa7c11) },
+            { name: "Victorian Message Bottles", tier: Tiers.RARE, desc: "Thick historical teal glass with parchment. Click to reveal.", build: () => createAnatomicalBottle(0x014f86, 0xe2e8f0, true) },
+            { name: "Wax-Sealed Wine Bottles", tier: Tiers.RARE, desc: "Dark antique holding old fluid wax. Click to read seal.", build: () => createAnatomicalBottle(0x132a13, 0xffffff, true) },
+            { name: "Stoneware Ginger Beer Bottles", tier: Tiers.UNCOMMON, desc: "Clay fired dual tone robust bottle.", build: () => createGenericShape('cylinder', 0xd6d3d1) },
+            { name: "Torpedo-Shaped Soda Bottles", tier: Tiers.RARE, desc: "Pointed baseline Victorian aerated glass structure.", build: () => { const m=createAnatomicalBottle(0x0d9488, null); m.scale.set(0.8,1.2,0.8); return m; } },
+            { name: "Modern Plastic Messages in Bottles", tier: Tiers.COMMON, desc: "Synthetic capsule holding research drifts. Click to view data.", build: () => createAnatomicalBottle(0xec4899, 0xffffff, false, true) },
+            { name: "Cork Stoppers Covered in Barnacles", tier: Tiers.COMMON, desc: "Organic seal hosting calcite structures.", build: () => { const g=createGenericShape('cylinder',0x783c1d); g.add(createGenericShape('cone',0xffffff)); return g; } },
+            { name: "Rubber Flotsam (Historical Cargo)", tier: Tiers.UNCOMMON, desc: "Dense block of block rubber from old wreck cargo beds.", build: () => createGenericShape('cube', 0x27272a) },
+            { name: "Bamboo Root Drifters", tier: Tiers.COMMON, desc: "Segmented fibrous tropical hollow log.", build: () => createGenericShape('cylinder', 0xca8a04) },
+            { name: "Ambergris Chunks", tier: Tiers.EPIC, desc: "Waxy valuable cetacean metabolic secretion.", build: () => createGenericShape('dodecahedron', 0x27272a) },
+            { name: "Operculum (Shiva’s Eye)", tier: Tiers.UNCOMMON, desc: "Calcite door showing spiral swirl paths.", build: () => { const m=createGenericShape('cylinder',0xffffff); const c=createGenericShape('cylinder',0xbc4749); c.position.y=0.02; m.add(c); return m; } },
+            { name: "Red Coral Fragments", tier: Tiers.RARE, desc: "Vivid blood red branching skeletal link.", build: () => createGenericShape('cylinder', 0xe63946) },
+            { name: "Operculate Barnacle Shells", tier: Tiers.COMMON, desc: "Volcanic mini calcified cluster formations.", build: () => createGenericShape('cone', 0xd1d5db) },
+            { name: "Black Coral Twigs", tier: Tiers.RARE, desc: "Dense organic horn twig casting obsidian gloss.", build: () => createGenericShape('cylinder', 0x18181b) },
+            { name: "Mother-of-Pearl Shards", tier: Tiers.COMMON, desc: "Flat internal lining shard catching light angles.", build: () => { const m=createGenericShape('cube',0xfbc4b6); m.scale.set(1.3,1.3,0.1); return m; } },
+            { name: "Natural South Sea Pearls", tier: Tiers.LEGENDARY, desc: "Perfect large satin gold focal pearl.", build: () => new THREE.Mesh(new THREE.SphereGeometry(0.09,32,32), BioMaterials.pearl(0xffb703)) },
+            { name: "Iridescent Abalone Pearls", tier: Tiers.LEGENDARY, desc: "Swirling metallic blue green ocean treasure.", build: () => new THREE.Mesh(new THREE.SphereGeometry(0.08,32,32), BioMaterials.pearl(0x3a0ca3)) },
+            { name: "Baroque Seed Pearls", tier: Tiers.RARE, desc: "Irregular cluster casting shifting rose profiles.", build: () => createGenericShape('dodecahedron', 0xffccd5) },
+            { name: "Pink Conch Pearls", tier: Tiers.LEGENDARY, desc: "Flame patterned rare porcelain gem.", build: () => new THREE.Mesh(new THREE.SphereGeometry(0.07,32,32), BioMaterials.pearl(0xff4d6d)) },
+            { name: "Blue Mussel Pearls", tier: Tiers.UNCOMMON, desc: "Tiny steel blue natural bead.", build: () => new THREE.Mesh(new THREE.SphereGeometry(0.05,16,16), BioMaterials.pearl(0x475569)) },
+            { name: "Quahog Clam Purple Pearls", tier: Tiers.EPIC, desc: "Non nacreous deep violet lavender button gem.", build: () => new THREE.Mesh(new THREE.SphereGeometry(0.07,16,16), BioMaterials.pearl(0x6b21a8)) },
+            { name: "Melo Melo Pearls", tier: Tiers.LEGENDARY, desc: "Exotic glowing oval orange flame pearl.", build: () => new THREE.Mesh(new THREE.SphereGeometry(0.1,32,32), BioMaterials.pearl(0xea580c)) },
+            { name: "Sea Amber (Fossilized Resin)", tier: Tiers.RARE, desc: "Translucent gold ancient pine sap matrix.", build: () => new THREE.Mesh(new THREE.DodecahedronGeometry(0.12,1), BioMaterials.glass(0xd97706, 0.8)) },
+            { name: "Sand Dollars", tier: Tiers.COMMON, desc: "Flat calcite shield mapping a petal path.", build: () => { const m=createGenericShape('cylinder',0xfefae0); m.scale.set(1.4,0.05,1.4); return m; } },
+            { name: "Sea Urchin Tests", tier: Tiers.UNCOMMON, desc: "Hollow purple dome showing spine points.", build: () => { const m=new THREE.Mesh(new THREE.SphereGeometry(0.18,16,16), BioMaterials.calcifiedShell(0x560bad)); m.scale.set(1,0.7,1); return m; } },
+            { name: "Parchment Worm Tubes", tier: Tiers.COMMON, desc: "Tough papery tube structure coated in sand grit.", build: () => createGenericShape('cylinder', 0xc5a880) },
+            { name: "Coral Handprints", tier: Tiers.UNCOMMON, desc: "Staghorn geometry like human bone frames.", build: () => createGenericShape('cylinder', 0xf4f3ee) },
+            { name: "Sea Biscuit Skeletons", tier: Tiers.COMMON, desc: "Puffy thick sand dollar structure.", build: () => { const m=createGenericShape('cylinder',0xe5e5e5); m.scale.set(1.2,0.3,1.2); return m; } },
+            { name: "Starfish Endoskeletons", tier: Tiers.COMMON, desc: "Dried calcified five point array pattern.", build: () => { const m=createGenericShape('cone',0xf4a261); m.rotation.x=Math.PI/2; return m; } },
+            { name: "Tube Worm Castings", tier: Tiers.COMMON, desc: "Intertwined calcite tubes locked onto rocks.", build: () => createAnatomicalSpiral(0xffffff,0xededed,4,0.3,0.2) },
+            { name: "Calcified Egg Masses", tier: Tiers.UNCOMMON, desc: "Honeycomb assembly of papery gastropod pods.", build: () => createGenericShape('dodecahedron', 0xfaedcd) },
+            { name: "Brain Coral Fragments", tier: Tiers.UNCOMMON, desc: "Dense core mapped with labyrinth channels.", build: () => createGenericShape('dodecahedron', 0xe7e5e4) },
+            { name: "Staghorn Coral Branches", tier: Tiers.COMMON, desc: "Arborescent white branching limestone horn.", build: () => { const g=createGenericShape('cylinder',0xf5f5f4); g.add(createGenericShape('cylinder',0xf5f5f4)); return g; } },
+            { name: "Organ Pipe Coral Chunks", tier: Tiers.RARE, desc: "Parallel crimson pipe system rows.", build: () => { const g=createGenericShape('cylinder',0x991b1b); g.add(createGenericShape('cylinder',0x991b1b)); return g; } },
+            { name: "Sea Fan Skeletons", tier: Tiers.RARE, desc: "Reticulated mesh mesh display plate.", build: () => { const m=createGenericShape('cube',0x701a75); m.scale.set(1.5,1.5,0.02); return m; } },
+            { name: "Sand Lance Tubes", tier: Tiers.COMMON, desc: "Fragile sand grains cemented with mucus.", build: () => createGenericShape('cylinder', 0xd6d3d1) },
+            { name: "Fused Barnacle Clusters", tier: Tiers.COMMON, desc: "Crowded housing array of sharp grey teeth.", build: () => { const g=createGenericShape('cone',0xa1a1aa); g.add(createGenericShape('cone',0xcccccc)); return g; } },
+            { name: "Slate Pencil Urchin Spines", tier: Tiers.UNCOMMON, desc: "Thick heavy blunt dark brown rods.", build: () => createGenericShape('cylinder', 0x451a03) },
+            { name: "Keyhole Urchin Tests", tier: Tiers.UNCOMMON, desc: "Sand dollar profile tracking long slots.", build: () => { const m=createGenericShape('cylinder',0xd4d4d8); m.scale.set(1.3,0.04,1.3); return m; } },
+            { name: "Carrier Shells", tier: Tiers.RARE, desc: "Snails wrapping exterior plates into armor.", build: () => createAnatomicalSpiral(0xd1d5db, 0x9ca3af, 5) },
+            { name: "Glass Sponge Skeletons", tier: Tiers.EPIC, desc: "Woven basket work made of continuous silica glass loops.", build: () => new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,0.5,12,1,true), BioMaterials.glass(0xffffff,0.95)) },
+            { name: "Rattail Fish Otoliths", tier: Tiers.RARE, desc: "Layered balance stone from dark abyss floors.", build: () => { const m=createGenericShape('cube',0xfff0f5); m.scale.set(1,0.2,0.6); return m; } },
+            { name: "Deep-Sea Vent Tube Fragments", tier: Tiers.EPIC, desc: "Sulfide chimney conduit block.", build: () => new THREE.Mesh(new THREE.CylinderGeometry(0.1,0.12,0.4,8,1,true), BioMaterials.fossil(0x27272a)) },
+            { name: "Vampire Squid Statoliths", tier: Tiers.LEGENDARY, desc: "Microscopic equilibrium crystal tracker.", build: () => createGenericShape('octahedron', 0x00ffff) },
+            { name: "Manganese Nodules", tier: Tiers.RARE, desc: "Metallic aggregate lump grown in pitch dark plain zones.", build: () => createGenericShape('dodecahedron', 0x171717) },
+            { name: "Deep-Sea Coral Stalks", tier: Tiers.EPIC, desc: "Dense bamboo jointed skeleton built without light rays.", build: () => createGenericShape('cylinder', 0xffb5a7) },
+            { name: "Abyssal Clay Nodules", tier: Tiers.COMMON, desc: "Compressed ultra fine grey slate pressure mud.", build: () => createGenericShape('dodecahedron', 0x4b5563) },
+            { name: "Hydrothermal Pyrite Formations", tier: Tiers.RARE, desc: "Cubic clusters of fool's gold formed on heat smokers.", build: () => createGenericShape('cube', 0xa16207, true) },
+            { name: "Deep-Sea Isopod Molts", tier: Tiers.EPIC, desc: "Ghostly white chitin plate section.", build: () => { const m=createGenericShape('cube',0xf1f5f9); m.scale.set(1.2,0.5,1); return m; } },
+            { name: "Coelacanth Scale Fragments", tier: Tiers.LEGENDARY, desc: "Heavy bony armor plates containing ancient lines.", build: () => { const m=createGenericShape('cube',0x1e3a8a); m.scale.set(1,1,0.05); return m; } },
+            { name: "Meteorite Spherules (Benthic Sediment)", tier: Tiers.LEGENDARY, desc: "Extraterrestrial iron rain harvested from mud basins.", build: () => new THREE.Mesh(new THREE.SphereGeometry(0.04,16,16), BioMaterials.metal(0x3f3f46,0.9,0.1)) },
+            { name: "Bone Corset Accessories", tier: Tiers.RARE, desc: "Carved baleen plate stay built for elite old attire.", build: () => createGenericShape('cube', 0xfef08a) },
+            { name: "Brass Navigation Accessories", tier: Tiers.RARE, desc: "Magnetic needle tool pointer.", build: () => createGenericShape('cone', 0xeab308, true) },
+            { name: "Brass Boot Eyelets", tier: Tiers.COMMON, desc: "Small ring torn away from sailors heavy boots.", build: () => createGenericShape('torus', 0xb45309, true) },
+            { name: "Carved Bone Buttons", tier: Tiers.COMMON, desc: "Simple utility circle with hand drilled loop points.", build: () => { const m=createGenericShape('cylinder',0xf5f5f4); m.scale.set(1,0.1,1); return m; } },
+            { name: "Pewter Shoe Buckles", tier: Tiers.UNCOMMON, desc: "Dull silver square fastener framework.", build: () => createGenericShape('torus', 0x9ca3af, true) },
+            { name: "Copper Belt Fasteners", tier: Tiers.UNCOMMON, desc: "Green encrusted heavy uniform belt lock.", build: () => createGenericShape('torus', 0x047857, true) },
+            { name: "Silver Pocket Watch Casings", tier: Tiers.RARE, desc: "Intricately detailed framework housing dead gears.", build: () => { const m=createGenericShape('cylinder',0xd1d5db, true); m.scale.set(1.2,0.3,1.2); return m; } },
+            { name: "Sailor’s Scrimshaw Ivory Teeth", tier: Tiers.EPIC, desc: "Sperm whale tooth engraved with sailing fleet scenes.", build: () => createGenericShape('cone', 0xfef08a) },
+            { name: "Tortoiseshell Hair Combs", tier: Tiers.RARE, desc: "Translucent brown tines carved from trade shells.", build: () => { const m=createGenericShape('cube',0x451a03); m.scale.set(1.4,1,0.05); return m; } },
+            { name: "Brass Uniform Buttons", tier: Tiers.COMMON, desc: "Stamped metal plate displaying an anchor design.", build: () => { const m=createGenericShape('cylinder',0xca8a04, true); m.scale.set(1,0.1,1); return m; } },
+            { name: "Leather Boot Soles (Waterlogged)", tier: Tiers.COMMON, desc: "Laminated thick hide layer preserved by salt paths.", build: () => { const m=createGenericShape('cube',0x1c1917); m.scale.set(1,2,0.1); return m; } },
+            { name: "Glass Trade Beads", tier: Tiers.UNCOMMON, desc: "Small vibrant beads used in global ocean exchanges.", build: () => new THREE.Mesh(new THREE.SphereGeometry(0.06,12,12), BioMaterials.glass(0xd946ef)) },
+            { name: "Brass Sextant Components", tier: Tiers.EPIC, desc: "Engraved arc calibration framework.", build: () => createGenericShape('torus', 0xd97706, true) },
+            { name: "Clay Smoking Pipe Stems", tier: Tiers.COMMON, desc: "White kaolin clay pipe fragment.", build: () => createGenericShape('cylinder', 0xf3f4f6) },
+            { name: "Hand-Forged Iron Spikes", tier: Tiers.UNCOMMON, desc: "Square-headed timber fastening spike.", build: () => createGenericShape('cube', 0x451a03) },
+            { name: "Copper Hull Sheathing Nails", tier: Tiers.UNCOMMON, desc: "Bright green copper alloy spike pins.", build: () => createGenericShape('cone', 0x059669, true) },
+            { name: "Rigging Thimbles (Iron)", tier: Tiers.COMMON, desc: "Grooved loop ring meant to protect wire ropes.", build: () => createGenericShape('torus', 0x52525b, true) },
+            { name: "Lead Fishing Sinkers (Net Weights)", tier: Tiers.COMMON, desc: "Heavy soft metal weight ring casting gray oxide layers.", build: () => createGenericShape('cylinder', 0x64748b) },
+            { name: "Sailmaker's Needles (Bronze)", tier: Tiers.UNCOMMON, desc: "Heavy triangular leather working spike pin.", build: () => createGenericShape('cone', 0xb45309, true) },
+            { name: "Brass Rowlock Brackets", tier: Tiers.RARE, desc: "U shaped metal horn broken off a ship oar pivot setup.", build: () => createGenericShape('torus', 0xca8a04, true) },
+            { name: "Ship's Telegraph Gears", tier: Tiers.EPIC, desc: "Heavy toothed bridge control wheel salvage.", build: () => createGenericShape('torus', 0xd97706, true) },
+            { name: "Wooden Deadeyes (Rigging)", tier: Tiers.UNCOMMON, desc: "Thick round hardwood block drilled for tension lines.", build: () => { const m=createGenericShape('cylinder',0x451a03); m.scale.set(1,0.4,1); return m; } },
+            { name: "Anchor Chain Links (Encrusted)", tier: Tiers.RARE, desc: "Massive forge iron ring overgrown with shells.", build: () => createGenericShape('torus', 0x3f3f46) },
+            { name: "Tallow Buckets (Wooden)", tier: Tiers.UNCOMMON, desc: "Staved pine tub holding matching line grease.", build: () => createGenericShape('cylinder', 0x783c1d) },
+            { name: "Waterlogged Wooden Sea Chests", tier: Tiers.EPIC, desc: "Reinforced vault bound in brass straps. Click to open.", build: () => createAnatomicalChest(0x271a11, 0x155e43) },
+            { name: "Encrusted Sea Chest Hinges", tier: Tiers.RARE, desc: "Heavily copper patinated mount template.", build: () => createGenericShape('cube', 0x047857) },
+            { name: "Brass Sea Chest Lock Plates", tier: Tiers.RARE, desc: "Ornate escutcheon stamped with crown marks.", build: () => createGenericShape('cube', 0xca8a04, true) },
+            { name: "Cast Iron Strongbox Corners", tier: Tiers.UNCOMMON, desc: "Heavy structural defensive angle reinforcement.", build: () => createGenericShape('cube', 0x1e293b) },
+            { name: "Leather-Bound Trunk Straps", tier: Tiers.COMMON, desc: "Thick rotted buckle link tracking old storage baggage.", build: () => { const m=createGenericShape('cube',0x1c1917); m.scale.set(1.5,0.2,0.05); return m; } },
+            { name: "Copper-Lined Powder Kegs", tier: Tiers.EPIC, desc: "Explosive barrel build sealed under spark prevention caps.", build: () => createGenericShape('cylinder', 0x9a3412) },
+            { name: "Wooden Sea Chest Handles (Rope/Becket)", tier: Tiers.COMMON, desc: "Intricate rope work splice handle setup.", build: () => createGenericShape('torus', 0xd97706) },
+            { name: "Camphor Wood Chest Slats", tier: Tiers.COMMON, desc: "Aromatic timber plank shielding clothes from seawater moths.", build: () => { const m=createGenericShape('cube',0xa16207); m.scale.set(2,0.4,0.05); return m; } },
+            { name: "Ballast Stones (Flint/Granite)", tier: Tiers.COMMON, desc: "Basalt block carried inside cargo tracks.", build: () => createGenericShape('cube', 0x262626) },
+            { name: "Pottery Shards / Delftware", tier: Tiers.UNCOMMON, desc: "Tin glazed blue line white porcelain slice.", build: () => { const m=createGenericShape('cube',0xffffff); m.scale.set(1,1,0.02); return m; } },
+            { name: "Terracotta Olive Jar Rims", tier: Tiers.UNCOMMON, desc: "Thick jar rim mouth chunk.", build: () => createGenericShape('torus', 0xba5a31) },
+            { name: "Spanish Reals (Piece of Eight)", tier: Tiers.RARE, desc: "Hammered silver catastrophic fleet coinage.", build: () => { const m=createGenericShape('cylinder',0x9ca3af, true); m.scale.set(1,0.02,1); return m; } },
+            { name: "Lead Musket Balls", tier: Tiers.COMMON, desc: "Oxidized gray combat sphere showing ocean impact pitting.", build: () => new THREE.Mesh(new THREE.SphereGeometry(0.08,12,12), BioMaterials.fossil(0x4b5563)) },
+            { name: "Chinese Celadon Porcelain Shards", tier: Tiers.RARE, desc: "Exquisite jade green imperial cargo glaze scrap.", build: () => { const m=createGenericShape('cube',0xa7f3d0); m.scale.set(1,1,0.02); return m; } },
+            { name: "Cast Iron Cannonball Fragments", tier: Tiers.UNCOMMON, desc: "Fractured round artillery metal chunk covered in carbon rust.", build: () => createGenericShape('dodecahedron', 0x3f3f46) },
+            { name: "Gold Escudos (Shipwreck Coins)", tier: Tiers.EPIC, desc: "Brilliant pure mint currency stamp.", build: () => { const m=createGenericShape('cylinder',0xeab308, true); m.scale.set(1,0.02,1); return m; } },
+            { name: "Silver Ingots", tier: Tiers.EPIC, desc: "Heavy stamped bullion loaf salvage bar.", build: () => { const m=createGenericShape('cube',0xd4d4d8, true); m.scale.set(2,0.5,0.5); return m; } },
+            { name: "Copper Bricks (Cargo Raw Material)", tier: Tiers.RARE, desc: "Oxidized bright green foundry material block.", build: () => { const m=createGenericShape('cube',0x065f46); m.scale.set(1.8,0.6,0.6); return m; } },
+            { name: "Roman Amphora Handles", tier: Tiers.EPIC, desc: "Two thousand year old clay dynamic pottery loop.", build: () => createGenericShape('torus', 0xa16207) },
+            { name: "Clay Trade Pipes", tier: Tiers.COMMON, desc: "Intact colonial smoking bowl detailing old markings.", build: () => createGenericShape('cone', 0xe5e5e5) },
+            { name: "Bristol Glazed Stoneware Shards", tier: Tiers.COMMON, desc: "Two tone vitrified industrial liquor jug fragment.", build: () => createGenericShape('cube', 0x783c1d) },
+            { name: "Glass Inkwells", tier: Tiers.UNCOMMON, desc: "Squat square glass font tracking clerk records.", build: () => createAnatomicalBottle(0x06b6d4, null) },
+            { name: "Slate Writing Tablets", tier: Tiers.COMMON, desc: "Dark grey stone plate used for counting ship tallies.", build: () => { const m=createGenericShape('cube',0x3f3f46); m.scale.set(1.5,1.2,0.02); return m; } },
+            { name: "Brass Candlesticks", tier: Tiers.UNCOMMON, desc: "Heavy turned cabin candle holder base.", build: () => createGenericShape('cylinder', 0xca8a04, true) },
+            { name: "Agate Geodes (Beach Peeled)", tier: Tiers.UNCOMMON, desc: "Water-polished crystal matrix nodule.", build: () => createGenericShape('dodecahedron', 0xf472b6) },
+            { name: "Sea-Carved Jade Pebbles", tier: Tiers.RARE, desc: "Waxy dense rich green mineral chunk.", build: () => createGenericShape('dodecahedron', 0x047857) },
+            { name: "Lodestone (Natural Magnetite)", tier: Tiers.UNCOMMON, desc: "Naturally magnetic iron stone attracting small sediment grains.", build: () => createGenericShape('dodecahedron', 0x1c1917) },
+            { name: "Biotite Mica Flakes", tier: Tiers.COMMON, desc: "Shimmering brittle book sheets catching mirror glare lines.", build: () => { const m=createGenericShape('cube',0x52525b); m.scale.set(1,1,0.01); return m; } },
+            { name: "Iron Pyrite (Fool's Gold) Nodules", tier: Tiers.COMMON, desc: "Brilliant metallic brass crystal block matrix.", build: () => createGenericShape('cube', 0xca8a04, true) },
+            { name: "Fulgurite (Lightning-Fused Sand Tubes)", tier: Tiers.RARE, desc: "Hollow glassy lightning pipe track.", build: () => new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.06,0.45,8,1,true), BioMaterials.glass(0xd1d5db, 0.5)) },
+            { name: "Coquina Rock Fragments", tier: Tiers.COMMON, desc: "Limestone mass entirely built of crushed shell chips.", build: () => createGenericShape('cube', 0xe3d5ca) },
+            { name: "Glauconite (Green Sand Aggregates)", tier: Tiers.COMMON, desc: "Friable dark olive potassium mineral cluster.", build: () => createGenericShape('dodecahedron', 0x3f6212) }
+        ];
+
+        // --- Core Interactivity Engine ---
+        let activeArtifact = null;
+        let interactiveState = null;
+
+        function clearActiveArtifact() {
+            if (activeArtifact) {
+                scene.remove(activeArtifact);
+                activeArtifact.traverse(child => {
+                    if (child.geometry) child.geometry.dispose();
+                    if (child.material) {
+                        if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+                        else child.material.dispose();
+                    }
+                });
+                activeArtifact = null;
+            }
+            interactiveState = null;
+            document.getElementById('interaction-prompt').style.display = 'none';
+        }
+
+        const btnComb = document.getElementById('comb-btn');
+        const card = document.getElementById('item-card');
+        const cardTier = document.getElementById('item-tier');
+        const cardName = document.getElementById('item-name');
+        const cardDesc = document.getElementById('item-desc');
+
+        function executeLootRoll() {
+            const totalWeight = Object.values(Tiers).reduce((acc, t) => acc + t.weight, 0);
+            let roll = Math.random() * totalWeight;
+            let selectedTier = Tiers.COMMON;
+            for (const tier of Object.values(Tiers)) {
+                if (roll < tier.weight) { selectedTier = tier; break; }
+                roll -= tier.weight;
+            }
+            const pool = MasterDatabase.filter(item => item.tier === selectedTier);
+            return pool.length > 0 ? pool[Math.floor(Math.random() * pool.length)] : MasterDatabase[0];
+        }
+
+        btnComb.addEventListener('click', () => {
+            clearActiveArtifact();
+            const item = executeLootRoll();
+            activeArtifact = item.build();
+            activeArtifact.position.set(0, 1.45, 0);
+            scene.add(activeArtifact);
+
+            cardTier.className = `tier-badge ${item.tier.className}`;
+            cardTier.textContent = item.tier.name;
+            cardName.textContent = item.name;
+            cardDesc.textContent = item.desc;
+            card.classList.add('active');
+
+            activeArtifact.scale.set(0.01, 0.01, 0.01);
+            let sc = 0.01;
+            const openAnimation = setInterval(() => {
+                sc += 0.08;
+                if(sc >= 1.0) { activeArtifact.scale.set(1, 1, 1); clearInterval(openAnimation); }
+                else { activeArtifact.scale.set(sc, sc, sc); }
+            }, 16);
+        });
+
+        window.addEventListener('click', (e) => {
+            if (!activeArtifact || !interactiveState) return;
+            mouse.x = (e.clientX / window.innerWidth) * 2 - 1;
+            mouse.y = -(e.clientY / window.innerHeight) * 2 + 1;
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(activeArtifact.children, true);
+            
+            if (intersects.length > 0) {
+                if (interactiveState.type === 'bottle' && !interactiveState.read) {
+                    interactiveState.read = true;
+                    const randomMessage = MessagesPool[Math.floor(Math.random() * MessagesPool.length)];
+                    cardName.textContent = "Unsealed Scroll Content";
+                    cardDesc.innerHTML = `<em>"${randomMessage}"</em>`;
+                    document.getElementById('interaction-prompt').style.display = 'none';
+                } 
+                else if (interactiveState.type === 'chest' && !interactiveState.opened) {
+                    interactiveState.opened = true;
+                    let angle = 0;
+                    const lidRotation = setInterval(() => {
+                        angle += 0.05;
+                        if(angle >= 1.4) { clearInterval(lidRotation); }
+                        else { interactiveState.lidNode.rotation.x = -angle; }
+                    }, 16);
+                    interactiveState.treasureNode.visible = true;
+                    const reward = ChestRewards[Math.floor(Math.random() * ChestRewards.length)];
+                    cardName.textContent = `Salvaged: ${reward.name}`;
+                    cardDesc.textContent = reward.desc;
+                    document.getElementById('interaction-prompt').style.display = 'none';
+                }
+            }
+        });
+
+        // --- Render Loop ---
+        const clock = new THREE.Clock();
+        function animate() {
+            requestAnimationFrame(animate);
+            const time = clock.getElapsedTime();
+            water.material.uniforms['time'].value += 1.0 / 60.0;
+            
+            updateAtmosphere();
+
+            if (AtmospherePhases[phaseOrder[currentPhaseIndex]].rain) {
+                const positions = rainGeometry.attributes.position.array;
+                for (let i = 1; i < positions.length; i += 3) {
+                    positions[i] -= 0.18; 
+                    positions[i-1] -= 0.03; 
+                    if (positions[i] < 1.0) {
+                        positions[i] = Math.random() * 10 + 1;
+                        positions[i-1] = (Math.random() - 0.5) * 15;
+                    }
+                }
+                rainGeometry.attributes.position.needsUpdate = true;
+            }
+
+            if (activeArtifact) {
+                activeArtifact.rotation.y = time * 0.22;
+                activeArtifact.position.y = 1.45 + Math.sin(time * 1.2) * 0.03;
+            }
+            renderer.render(scene, camera);
+        }
+
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+        animate();
+    </script>
+</body>
+</html>
